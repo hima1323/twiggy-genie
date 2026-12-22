@@ -12,7 +12,7 @@ Live link: `https://<your-deploy>.onrender.com` (see [Deploy](#deploy)) · Desig
 
 ```bash
 npm install
-cp .env.example .env        # set LLM_API_KEY (Gemini by default; any OpenAI-compatible API works)
+cp .env.example .env        # set LLM_API_KEY (Pollinations by default; any OpenAI-compatible API works)
 npm start                   # http://localhost:3000, MCP at http://localhost:3000/mcp
 npm test                    # guardrail, confirmation, simulator and MCP tests; no LLM key needed
 npm run eval                # end-to-end eval of all 40 intents against BASE_URL (default localhost:3000)

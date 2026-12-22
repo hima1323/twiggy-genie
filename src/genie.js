@@ -5,11 +5,11 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { normalizeAllergens, DIETS, stricterDiet, HIGH_VALUE_LIMIT } from './commerce.js';
 
 const LLM = {
-  baseUrl: (process.env.LLM_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta/openai').replace(/\/$/, ''),
+  baseUrl: (process.env.LLM_BASE_URL || 'https://gen.pollinations.ai/v1').replace(/\/$/, ''),
   key: process.env.LLM_API_KEY || process.env.GEMINI_API_KEY || process.env.GROQ_API_KEY || '',
-  model: process.env.LLM_MODEL || 'gemini-2.5-flash',
-  priceIn: Number(process.env.LLM_PRICE_IN_PER_M || 0.3), // USD per 1M tokens, set to your model's price
-  priceOut: Number(process.env.LLM_PRICE_OUT_PER_M || 2.5),
+  model: process.env.LLM_MODEL || 'openai/gpt-5.4-mini',
+  priceIn: Number(process.env.LLM_PRICE_IN_PER_M || 0.5625), // USD per 1M tokens, set to your model's price
+  priceOut: Number(process.env.LLM_PRICE_OUT_PER_M || 3.375),
 };
 const MAX_STEPS = 10;
 
