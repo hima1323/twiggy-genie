@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Twiggy Genie</title>
+<style>
+  :root { --bg:#f7f4ee; --card:#fff; --ink:#1d2321; --muted:#6b736f; --line:#e6e1d6; --brand:#0f6b4f; --brand-ink:#fff; --warn:#b4540a; --bad:#b42318; --ok:#127a3e; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--ink); }
+  header { display:flex; align-items:center; gap:12px; padding:12px 20px; border-bottom:1px solid var(--line); background:var(--card); }
+  header h1 { font-size:18px; margin:0; } header h1 span { color:var(--brand); }
+  header .who { margin-left:auto; color:var(--muted); font-size:13px; }
+  button { font:inherit; border:1px solid var(--line); background:var(--card); border-radius:8px; padding:8px 12px; cursor:pointer; }
+  button.primary { background:var(--brand); color:var(--brand-ink); border-color:var(--brand); }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid var(--brand); outline-offset:2px; }
+  input, select { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:#fff; width:100%; }
+  label { display:block; font-size:13px; color:var(--muted); margin:10px 0 4px; }
+  .auth { max-width:420px; margin:48px auto; background:var(--card); padding:24px; border-radius:14px; border:1px solid var(--line); }
+  .auth .tabs { display:flex; gap:8px; margin-bottom:8px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; } .chips label { margin:0; display:flex; gap:4px; align-items:center; color:var(--ink); }
+  .chips input { width:auto; }
+  main { display:grid; grid-template-columns: 1fr 340px; gap:16px; padding:16px 20px; height:calc(100vh - 57px); }
+  .chat { display:flex; flex-direction:column; background:var(--card); border:1px solid var(--line); border-radius:14px; min-height:0; }
+  .log { flex:1; overflow:auto; padding:16px; display:flex; flex-direction:column; gap:10px; }
+  .msg { max-width:80%; padding:10px 12px; border-radius:12px; white-space:pre-wrap; }
+  .msg.user { align-self:flex-end; background:var(--brand); color:var(--brand-ink); }
+  .msg.bot { align-self:flex-start; background:#f1efe9; }
+  .msg.sys { align-self:center; background:#eef6f2; color:var(--brand); font-size:13px; }
+  details.tool { align-self:flex-start; max-width:80%; font-size:12.5px; border:1px dashed var(--line); border-radius:8px; padding:4px 8px; color:var(--muted); }
+  details.tool summary { cursor:pointer; } details.tool .ok { color:var(--ok); } details.tool .bad { color:var(--bad); }
+  details.tool pre { white-space:pre-wrap; word-break:break-word; max-height:220px; overflow:auto; margin:6px 0; color:var(--ink); }
+  .composer { display:flex; gap:8px; padding:12px; border-top:1px solid var(--line); }
+  .composer input { flex:1; }
+  .suggest { display:flex; gap:6px; flex-wrap:wrap; padding:0 12px 10px; } .suggest button { font-size:13px; padding:4px 10px; border-radius:999px; }
+  aside { display:flex; flex-direction:column; gap:16px; min-height:0; overflow:auto; }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; }
+  .panel h2 { font-size:15px; margin:0 0 8px; }
+  .line { display:flex; justify-content:space-between; gap:8px; padding:4px 0; font-size:14px; }
+  .muted { color:var(--muted); font-size:13px; }
+  .total { border-top:1px solid var(--line); margin-top:6px; padding-top:6px; font-weight:600; }
+  .warn { color:var(--warn); font-size:13px; }
+  .badge { font-size:11px; padding:1px 6px; border-radius:999px; background:#eef6f2; color:var(--brand); }
+  .err { color:var(--bad); font-size:13px; min-height:18px; }
+  .hidden { display:none !important; }
+  @media (max-width: 860px) { main { grid-template-columns:1fr; height:auto; } .chat { height:70vh; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Twiggy <span>Genie</span></h1>
+  <div class="who" id="who"></div>
+  <button id="logout" class="hidden">Log out</button>
+</header>
+
+<section class="auth" id="auth">
+  <div class="tabs"><button id="tabLogin" class="primary">Log in</button><button id="tabSignup">Sign up</button></div>
+  <form id="authForm">
+    <label for="email">Email</label><input id="email" type="email" required autocomplete="email">
+    <label for="password">Password</label><input id="password" type="password" required minlength="8" autocomplete="current-password">
+    <div id="signupFields" class="hidden"></div>
+    <div class="err" id="authErr" role="alert"></div>
+    <button class="primary" type="submit" style="width:100%;margin-top:8px" id="authBtn">Log in</button>
+  </form>
+</section>
+
+<template id="profileFields">
+  <label for="pf_name">Name</label><input id="pf_name">
+  <label for="pf_address">Delivery address</label><input id="pf_address" placeholder="Flat, street, area">
+  <label for="pf_city">City</label>
+  <select id="pf_city"><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select>
+  <label for="pf_diet">Diet</label>
+  <select id="pf_diet"><option value="veg">Vegetarian</option><option value="jain">Jain</option><option value="eggetarian">Eggetarian</option><option value="nonveg">Non-veg</option></select>
+  <label>Allergens</label>
+  <div class="chips" id="pf_allergens"></div>
+  <label for="pf_budget">Default budget (₹)</label><input id="pf_budget" type="number" min="50" value="500">
+</template>
+
+<main id="app" class="hidden">
+  <section class="chat" aria-label="Chat with Genie">
+    <div class="log" id="log" aria-live="polite"></div>
+    <div class="suggest" id="suggest"></div>
+    <form class="composer" id="composer">
+      <button type="button" id="mic" title="Speak" aria-label="Speak">🎤</button>
+      <input id="input" placeholder="e.g. something spicy under ₹300 in 30 minutes" autocomplete="off" aria-label="Message">
+      <button class="primary" id="send">Send</button>
+    </form>
+  </section>
+  <aside>
+    <div class="panel" aria-live="polite">
+      <h2>Cart</h2>
+      <div id="cart" class="muted">Empty</div>
+    </div>
+    <div class="panel">
+      <h2>Orders</h2>
+      <div id="orders" class="muted">No orders yet</div>
+    </div>
+    <div class="panel">
+      <h2>Profile</h2>
+      <form id="profileForm"></form>
+      <div class="err" id="profileErr"></div>
+      <div style="display:flex;gap:8px;margin-top:10px">
+        <button class="primary" id="saveProfile" type="button">Save</button>
+        <button id="newChat" type="button">New chat</button>
+        <label class="chips" style="margin-left:auto"><input type="checkbox" id="speak"> Speak replies</label>
+      </div>
+      <p class="muted">MCP endpoint: <code id="mcpUrl"></code><br>Bearer token: <button id="copyToken" type="button" style="padding:2px 8px">Copy</button></p>
+    </div>
+  </aside>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const ALLERGENS = ['dairy', 'gluten', 'soy', 'peanut', 'tree_nut', 'egg', 'shellfish'];
+let token = localStorage.getItem('twiggy_token');
+let mode = 'login';
+let es = null;
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const md = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+async function api(path, opts = {}) {
+  const res = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) }, body: opts.body && JSON.stringify(opts.body) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || res.statusText);
+  return data;
+}
+
+function mountProfile(container, user = {}) {
+  container.innerHTML = $('profileFields').innerHTML;
+  $('pf_allergens').innerHTML = ALLERGENS.map((a) => `<label><input type="checkbox" value="${a}" ${user.allergens?.includes(a) ? 'checked' : ''}>${a.replace('_', ' ')}</label>`).join('');
+  if (user.city) { $('pf_name').value = user.name; $('pf_address').value = user.address; $('pf_city').value = user.city; $('pf_diet').value = user.diet; $('pf_budget').value = user.budget; }
+}
+const readProfile = () => ({ name: $('pf_name').value, address: $('pf_address').value, city: $('pf_city').value, diet: $('pf_diet').value, budget: Number($('pf_budget').value) || 500, allergens: [...$('pf_allergens').querySelectorAll('input:checked')].map((i) => i.value) });
+
+function setMode(m) {
+  mode = m;
+  $('tabLogin').classList.toggle('primary', m === 'login');
+  $('tabSignup').classList.toggle('primary', m === 'signup');
+  $('signupFields').classList.toggle('hidden', m === 'login');
+  $('authBtn').textContent = m === 'login' ? 'Log in' : 'Create account';
+  if (m === 'signup' && !$('signupFields').innerHTML) mountProfile($('signupFields'));
+}
+$('tabLogin').onclick = () => setMode('login');
+$('tabSignup').onclick = () => setMode('signup');
+$('authForm').onsubmit = async (e) => {
+  e.preventDefault(); $('authErr').textContent = '';
+  try {
+    const body = { email: $('email').value, password: $('password').value, ...(mode === 'signup' && readProfile()) };
+    const r = await api(mode === 'login' ? '/api/login' : '/api/signup', { method: 'POST', body });
+    token = r.token; localStorage.setItem('twiggy_token', token); start();
+  } catch (err) { $('authErr').textContent = err.message; }
+};
+$('logout').onclick = () => { localStorage.removeItem('twiggy_token'); location.reload(); };
+
+async function start() {
+  let me;
+  try { me = await api('/api/profile'); } catch { localStorage.removeItem('twiggy_token'); token = null; return; }
+  $('auth').classList.add('hidden'); $('app').classList.remove('hidden'); $('logout').classList.remove('hidden');
+  $('who').textContent = `${me.name || me.email} · ${me.city} · ${me.diet}${me.allergens.length ? ' · no ' + me.allergens.join(', ') : ''}`;
+  $('mcpUrl').textContent = location.origin + '/mcp';
+  // The profile form is mounted only now: its inputs share ids with the signup form, which is gone by this point.
+  $('signupFields').innerHTML = '';
+  mountProfile($('profileForm'), me);
+  suggestions();
+  refreshCart(); refreshOrders();
+  if (!$('log').children.length) bot(`Hi ${me.name || 'there'}! Tell me what you feel like eating. I know your diet (${me.diet}) and allergens, and I'll always show you the cart before ordering.`);
+  es?.close();
+  es = new EventSource(`/api/events?token=${encodeURIComponent(token)}`);
+  es.addEventListener('order', (e) => {
+    const o = JSON.parse(e.data);
+    sys(`📦 Order ${o.order_id} from ${o.restaurant.name}: ${o.status.replaceAll('_', ' ')}`);
+    refreshOrders();
+  });
+}
+
+$('saveProfile').onclick = async () => {
+  $('profileErr').textContent = '';
+  try { await api('/api/profile', { method: 'PUT', body: readProfile() }); sys('Profile saved. Started a fresh chat with your new preferences.'); start(); }
+  catch (err) { $('profileErr').textContent = err.message; }
+};
+$('newChat').onclick = async () => { await api('/api/chat/reset', { method: 'POST' }); $('log').innerHTML = ''; start(); };
+$('copyToken').onclick = () => navigator.clipboard.writeText(token);
+
+function suggestions() {
+  const h = new Date().getHours();
+  const list = h < 11 ? ['a quick South Indian breakfast', 'filter coffee and idli'] : h < 16 ? ['a light lunch under ₹300', 'biryani for two'] : h < 22 ? ['something spicy for dinner', 'a dessert under ₹150'] : ['late night snacks', 'something quick in 30 minutes'];
+  $('suggest').innerHTML = [...list, 'what did I order last time?'].map((s) => `<button type="button">${esc(s)}</button>`).join('');
+  $('suggest').querySelectorAll('button').forEach((b) => (b.onclick = () => send(b.textContent)));
+}
+
+const log = $('log');
+const scroll = () => (log.scrollTop = log.scrollHeight);
+function add(cls, html) { const d = document.createElement('div'); d.className = `msg ${cls}`; d.innerHTML = html; log.appendChild(d); scroll(); return d; }
+const bot = (t) => add('bot', md(t));
+const sys = (t) => add('sys', esc(t));
+
+function renderCart(c) {
+  if (!c || !c.items.length) { $('cart').innerHTML = 'Empty'; return; }
+  $('cart').innerHTML = `<div class="muted">${esc(c.restaurant.name)} · ETA ${c.eta_minutes} min</div>` +
+    c.items.map((i) => `<div class="line"><span>${esc(i.name)} × ${i.quantity} <span class="badge">${i.veg_type}</span></span><span>₹${i.line_total}</span></div>`).join('') +
+    `<div class="line total"><span>Total</span><span>₹${c.total}</span></div>` +
+    (c.over_budget ? `<div class="warn">Above your ₹${c.budget} budget</div>` : '') +
+    (c.total > 2000 ? `<div class="warn">Above ₹2,000: Genie will ask you twice</div>` : '');
+}
+const refreshCart = async () => renderCart(await api('/api/cart'));
+async function refreshOrders() {
+  const os = await api('/api/orders');
+  $('orders').innerHTML = os.length ? os.slice(0, 5).map((o) => `<div class="line"><span>${esc(o.restaurant.name)}<br><span class="muted">${o.order_id}</span></span><span><span class="badge">${o.status.replaceAll('_', ' ')}</span><br>₹${o.total}</span></div>`).join('') : 'No orders yet';
+}
+
+function summarize(name, r) {
+  if (typeof r === 'string') return r;
+  if (name === 'search_restaurants') return `${r.total_matches} restaurants match${r.dishes_hidden_for_your_safety ? `, ${r.dishes_hidden_for_your_safety} unsafe dishes hidden` : ''}`;
+  if (name === 'get_menu') return `${r.restaurant.name}: ${r.dishes.filter((d) => d.safe_for_you).length}/${r.dishes.length} dishes safe for you`;
+  if (r.confirmation_id) return `preview ₹${r.total}, ${r.confirmation_id}`;
+  if (r.order_id) return `${r.order_id}: ${r.status}`;
+  if ('items' in r) return `cart ₹${r.total}, ${r.item_count} items`;
+  return '';
+}
+
+async function send(text) {
+  text = text.trim(); if (!text) return;
+  $('input').value = ''; $('send').disabled = true;
+  add('user', esc(text));
+  let bubble = null, buf = '';
+  const tools = {};
+  try {
+    const res = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ message: text }) });
+    if (!res.ok) throw new Error((await res.json()).message);
+    const reader = res.body.getReader(); const dec = new TextDecoder(); let pending = '';
+    for (;;) {
+      const { value, done } = await reader.read(); if (done) break;
+      pending += dec.decode(value, { stream: true });
+      const lines = pending.split('\n'); pending = lines.pop();
+      for (const line of lines) {
+        if (!line) continue;
+        const e = JSON.parse(line);
+        if (e.type === 'text') { if (!bubble) bubble = add('bot', ''); buf += e.delta; bubble.innerHTML = md(buf); scroll(); }
+        if (e.type === 'tool_call') {
+          bubble = null; buf = '';
+          const d = document.createElement('details'); d.className = 'tool';
+          d.innerHTML = `<summary>🔧 ${esc(e.name)} <span class="st">…</span></summary><pre>args: ${esc(JSON.stringify(e.args, null, 1))}</pre>`;
+          log.appendChild(d); tools[e.id] = d; scroll();
+        }
+        if (e.type === 'tool_result') {
+          const d = tools[e.id]; if (!d) continue;
+          d.querySelector('.st').innerHTML = `<span class="${e.ok ? 'ok' : 'bad'}">${e.ok ? '✓' : '✗'}</span> ${esc(summarize(e.name, e.result))} <span class="muted">${e.ms}ms${e.blocked_by ? ' · blocked by Genie gate' : ''}</span>`;
+          d.insertAdjacentHTML('beforeend', `<pre>result: ${esc(typeof e.result === 'string' ? e.result : JSON.stringify(e.result, null, 1)).slice(0, 4000)}</pre>`);
+        }
+        if (e.type === 'cart') renderCart(e.cart);
+        if (e.type === 'done') { renderCart(e.cart); refreshOrders(); if ($('speak').checked && e.reply) speak(e.reply); }
+        if (e.type === 'error') sys('⚠ ' + e.message);
+      }
+    }
+  } catch (err) { sys('⚠ ' + err.message); }
+  $('send').disabled = false; $('input').focus();
+}
+$('composer').onsubmit = (e) => { e.preventDefault(); send($('input').value); };
+
+// Voice: browser speech recognition in, speech synthesis out (en-IN understands Hinglish well enough).
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (!SR) $('mic').classList.add('hidden');
+$('mic').onclick = () => {
+  const rec = new SR(); rec.lang = 'en-IN'; rec.interimResults = false;
+  $('mic').textContent = '⏺';
+  rec.onresult = (e) => send(e.results[0][0].transcript);
+  rec.onend = () => ($('mic').textContent = '🎤');
+  rec.start();
+};
+function speak(t) { const u = new SpeechSynthesisUtterance(t.replace(/[*#]/g, '')); u.lang = 'en-IN'; speechSynthesis.speak(u); }
+
+if (token) start();
+</script>
+</body>
+</html>
