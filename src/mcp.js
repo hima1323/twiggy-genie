@@ -66,7 +66,7 @@ export function buildMcpServer(commerce, user) {
       ...Tighten,
     },
     outputSchema: {
-      city: z.string(), applied_constraints: Constraints, total_matches: z.number(), dishes_hidden_for_your_safety: z.number(),
+      city: z.string(), applied_constraints: Constraints, query_match: z.enum(['exact', 'partial', 'none']), note: z.string().optional(), total_matches: z.number(), dishes_hidden_for_your_safety: z.number(),
       restaurants: z.array(Restaurant.extend({ eta_minutes: z.number(), matching_dish_count: z.number(), top_dishes: z.array(Dish) })),
     },
     annotations: ro,

@@ -70,7 +70,7 @@ export function withinHours(openHours, now = Date.now()) {
   return o <= c ? t >= o && t < c : t >= o || t < c; // 18:00-02:00 wraps midnight
 }
 
-const STOP = new Set(['food', 'something', 'some', 'dish', 'dishes', 'me', 'a', 'an', 'the', 'please', 'order', 'want', 'get', 'for', 'i', 'to', 'eat', 'meal', 'item', 'spicy', 'spice', 'less', 'mild', 'light', 'nice', 'good', 'tasty', 'cheap', 'quick', 'fast', 'lunch', 'dinner', 'breakfast', 'snack', 'vegetarian', 'jain', 'under', 'free']);
+const STOP = new Set(['food', 'something', 'some', 'dish', 'dishes', 'me', 'a', 'an', 'the', 'please', 'order', 'want', 'get', 'for', 'i', 'to', 'eat', 'meal', 'item', 'spicy', 'spice', 'less', 'mild', 'light', 'nice', 'good', 'tasty', 'cheap', 'quick', 'fast', 'lunch', 'dinner', 'breakfast', 'snack', 'vegetarian', 'veg', 'nonveg', 'jain', 'under', 'free', 'without', 'no', 'not', 'gluten', 'dairy', 'nut', 'nuts', 'peanut', 'soy', 'shellfish', 'allergic', 'allergy', 'two', 'one', 'office', 'cheap', 'best', 'recommend', 'popular']);
 const tokens = (q) => String(q || '').toLowerCase().split(/[^a-z0-9]+/).filter((t) => t && !STOP.has(t)).map((t) => (t.length > 3 ? t.replace(/s$/, '') : t));
 
 export class Commerce {
@@ -130,31 +130,38 @@ export class Commerce {
     const q = tokens(f.query);
     const limit = Math.min(f.limit || 8, 20);
     let excluded = 0;
-    const out = [];
+    const found = [];
     for (const r of this.db.prepare('SELECT * FROM restaurants WHERE city = ? COLLATE NOCASE').all(city).map((r) => ({ ...r, is_open: !!r.is_open }))) {
       if (f.cuisine && r.cuisine.toLowerCase() !== f.cuisine.toLowerCase()) continue;
       if (f.min_rating && r.rating < f.min_rating) continue;
       if (f.open_only !== false && !this.isOpenNow(r)) continue;
-      const rv = this.restaurantView(r, user);
       const hay = `${r.name} ${r.cuisine}`.toLowerCase();
       const dishes = [];
       for (const d of this.dishesOf(r.id)) {
         const dv = this.dishView(d, r, user);
-        if (q.length && !q.every((t) => `${hay} ${d.name.toLowerCase()}`.includes(t))) continue;
+        const text = `${hay} ${d.name.toLowerCase()}`;
+        const hits = q.filter((t) => text.includes(t)).length;
+        if (q.length && !hits) continue;
         if (f.max_price && d.price > f.max_price) continue;
         if (f.max_eta_minutes && dv.eta_minutes > f.max_eta_minutes) continue;
         if (f.min_spice && d.spice_level < f.min_spice) continue;
         if (f.max_spice && d.spice_level > f.max_spice) continue;
         if (f.veg_only && d.veg_type !== 'veg') continue;
         if (this.blockReason(d, c)) { excluded++; continue; }
-        dishes.push(dv);
+        dishes.push({ ...dv, score: q.length ? hits / q.length : 1 });
       }
-      if (!dishes.length) continue;
-      dishes.sort((a, b) => b.rating - a.rating);
-      out.push({ ...rv, eta_minutes: Math.min(...dishes.map((d) => d.eta_minutes)), matching_dish_count: dishes.length, top_dishes: dishes.slice(0, 5) });
+      if (dishes.length) found.push({ r, dishes });
+    }
+    // Keep only the best word-match level: all words if anything matches all, else the closest partial matches.
+    const best = Math.max(0, ...found.flatMap((x) => x.dishes.map((d) => d.score)));
+    const out = [];
+    for (const { r, dishes: all } of found) {
+      const dishes = all.filter((d) => d.score === best).map(({ score, ...d }) => d).sort((a, b) => b.rating - a.rating);
+      if (dishes.length) out.push({ ...this.restaurantView(r, user), eta_minutes: Math.min(...dishes.map((d) => d.eta_minutes)), matching_dish_count: dishes.length, top_dishes: dishes.slice(0, 5) });
     }
     out.sort((a, b) => b.rating - a.rating || a.eta_minutes - b.eta_minutes);
-    return { city, applied_constraints: c, restaurants: out.slice(0, limit), total_matches: out.length, dishes_hidden_for_your_safety: excluded };
+    const match = !q.length || best === 1 ? 'exact' : out.length ? 'partial' : 'none';
+    return { city, applied_constraints: c, query_match: match, ...(match === 'partial' && { note: 'No dish matched every query word; these are the closest matches. Tell the user.' }), restaurants: out.slice(0, limit), total_matches: out.length, dishes_hidden_for_your_safety: excluded };
   }
 
   getMenu(user, rid, extra = {}) {
