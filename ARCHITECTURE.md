@@ -60,12 +60,12 @@ A prompt rule like "always confirm first" holds only most of the time. The model
 
 ### How Genie decides to ask versus act
 
-The rule is in the system prompt, backed by tools.
+There are two layers.
 
-- **Ask** (one question, with 2-3 options) when the request gives nothing to search on ("something nice"), or refers to something that doesn't exist ("make it two" with an empty cart, which the model checks with `view_cart`).
-- **Act** whenever there is a dish, cuisine, mood or constraint. Genie fills in sensible defaults (quantity 1, best rating that fits) instead of asking about them.
+1. **In code (`isVague`)**: if the cart is empty and no food word appears anywhere in the conversation, the turn is vague. The food words are every word in the dataset's dish names and cuisines, plus words for courses and cravings like "dessert", "spicy" and "usual". On a vague turn the search, menu, cart and order tools are blocked, so the model can only ask. This catches "something nice", "I'm hungry", and "make it two" when the cart is empty. Before this existed, the model acted on "something nice" in about 1 run in 4.
+2. **In the prompt**: when a dish, cuisine, course or constraint is named, act. Search, pick the best-rated match that fits, add it and preview it, with defaults such as quantity 1. One clarifying question at most.
 
-It always asks before ordering, but that ask is enforced by the gate, not left to the model's judgement.
+It always asks before ordering. That ask is not left to the model either: the confirmation gate enforces it.
 
 ## Agent loop
 
