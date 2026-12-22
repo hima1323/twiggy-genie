@@ -70,6 +70,10 @@ export function withinHours(openHours, now = Date.now()) {
   return o <= c ? t >= o && t < c : t >= o || t < c; // 18:00-02:00 wraps midnight
 }
 
+// "Dessert", "desserts", "south indian food" all mean the dataset's cuisine label.
+const singular = (w) => w.toLowerCase().replace(/\s*food$/, '').replace(/s$/, '').trim();
+export const cuisineMatches = (have, want) => { const a = singular(have), b = singular(want); return !!b && (a.includes(b) || b.includes(a)); };
+
 const STOP = new Set(['food', 'something', 'some', 'dish', 'dishes', 'me', 'a', 'an', 'the', 'please', 'order', 'want', 'get', 'for', 'i', 'to', 'eat', 'meal', 'item', 'spicy', 'spice', 'less', 'mild', 'light', 'nice', 'good', 'tasty', 'cheap', 'quick', 'fast', 'lunch', 'dinner', 'breakfast', 'snack', 'vegetarian', 'veg', 'nonveg', 'jain', 'under', 'free', 'without', 'no', 'not', 'gluten', 'dairy', 'nut', 'nuts', 'peanut', 'soy', 'shellfish', 'allergic', 'allergy', 'two', 'one', 'office', 'cheap', 'best', 'recommend', 'popular']);
 const tokens = (q) => String(q || '').toLowerCase().split(/[^a-z0-9]+/).filter((t) => t && !STOP.has(t)).map((t) => (t.length > 3 ? t.replace(/s$/, '') : t));
 
@@ -132,7 +136,7 @@ export class Commerce {
     let excluded = 0;
     const found = [];
     for (const r of this.db.prepare('SELECT * FROM restaurants WHERE city = ? COLLATE NOCASE').all(city).map((r) => ({ ...r, is_open: !!r.is_open }))) {
-      if (f.cuisine && r.cuisine.toLowerCase() !== f.cuisine.toLowerCase()) continue;
+      if (f.cuisine && !cuisineMatches(r.cuisine, f.cuisine)) continue;
       if (f.min_rating && r.rating < f.min_rating) continue;
       if (f.open_only !== false && !this.isOpenNow(r)) continue;
       const hay = `${r.name} ${r.cuisine}`.toLowerCase();

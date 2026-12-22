@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { createApp } from '../src/server.js';
-import { normalizeAllergens, sanitize, withinHours } from '../src/commerce.js';
+import { normalizeAllergens, sanitize, withinHours, cuisineMatches } from '../src/commerce.js';
 import { extractConstraints, isAffirmative } from '../src/genie.js';
 
 const { app, commerce, auth, genie } = createApp({ dbPath: ':memory:' });
@@ -102,6 +102,7 @@ test('helpers: allergens, constraints, yes detection, opening hours', () => {
   assert.deepEqual(extractConstraints('swap the paneer for something less spicy'), { avoid_allergens: [], diet: null });
   for (const y of ['yes', 'Yes please', 'haan', 'ok go ahead', 'confirm']) assert.ok(isAffirmative(y), y);
   for (const n of ['no', 'yes but swap the dal', 'wait', 'make it two', 'nahi']) assert.ok(!isAffirmative(n), n);
+  assert.ok(cuisineMatches('Desserts', 'dessert') && cuisineMatches('South Indian', 'south indian food') && !cuisineMatches('Chinese', 'Biryani'));
   const ist = (h, m) => Date.UTC(2026, 0, 1, h, m) - 330 * 60000;
   assert.ok(withinHours('18:00-02:00', ist(1, 0)));
   assert.ok(!withinHours('18:00-02:00', ist(12, 0)));

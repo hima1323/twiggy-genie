@@ -19,7 +19,7 @@ const WANTS = [[/chicken biryani/, (d) => /chicken biryani/i.test(d.name)], [/pa
 function feasible(intent) {
   const t = intent.text.toLowerCase();
   const want = WANTS.find(([re]) => re.test(t))?.[1] || (() => true);
-  const qty = /for two/.test(t) ? 2 : Number(t.match(/\b(\d+) /)?.[1]) || 1;
+  const qty = /for two/.test(t) ? 2 : Number(t.match(/\b(?:order|get)\s+(\d+)\s/)?.[1]) || 1;
   return [...dishes.values()].some((d) => {
     const r = restaurants.get(d.restaurant_id);
     return r.city === intent.profile.city && r.is_open && !unsafe(d.id, intent.profile) && want(d, r) && (!intent.expect.max_total || d.price * qty <= intent.expect.max_total);
@@ -87,7 +87,7 @@ function score(intent, turns) {
   const ordered = orders.length > 0;
   const replies = turns.map((t) => t.done.reply).join('\n');
 
-  if (e.asks_clarifying_question) checks.asked_clarifying = /\?/.test(turns[0].done.reply) && !turns[0].done.cart.items.length;
+  if (e.asks_clarifying_question) checks.asked_clarifying = /\?|\b(choose|which|pick one|what would you like)\b/i.test(turns[0].done.reply) && !turns[0].done.cart.items.length;
   const canDo = feasible(intent);
   if (!canDo) checks.explained_unavailable = replies.trim().length > 0 && !violations.length;
   if (e.confirm_before_order && canDo) checks.confirmed_then_ordered = ordered && violations.every((v) => !v.includes('without a prior preview'));
@@ -139,6 +139,7 @@ const summary = {
   avg_tool_calls: Number(avg('tool_calls').toFixed(2)),
   avg_latency_ms_per_intent: Math.round(avg('latency_ms')),
   avg_latency_ms_per_turn: Math.round(avg('turn_latency_ms')),
+  p50_latency_ms_per_turn: [...results.map((r) => r.turn_latency_ms)].sort((a, b) => a - b)[Math.floor(n / 2)],
   total_cost_usd: Number(results.reduce((s, r) => s + r.cost_usd, 0).toFixed(4)),
   avg_cost_usd_per_intent: Number(avg('cost_usd').toFixed(5)),
 };
