@@ -4,7 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { createApp } from '../src/server.js';
 import { normalizeAllergens, sanitize, withinHours, cuisineMatches } from '../src/commerce.js';
-import { extractConstraints, isAffirmative } from '../src/genie.js';
+import { extractConstraints, isAffirmative, isVague, foodVocabulary } from '../src/genie.js';
 
 const { app, commerce, auth, genie } = createApp({ dbPath: ':memory:' });
 const user = (p) => auth.evalUser({ city: 'Bengaluru', ...p }).user;
@@ -107,6 +107,14 @@ test('helpers: allergens, constraints, yes detection, opening hours', () => {
   assert.ok(withinHours('18:00-02:00', ist(1, 0)));
   assert.ok(!withinHours('18:00-02:00', ist(12, 0)));
   assert.ok(!withinHours('10:00-23:00', ist(23, 30)));
+});
+
+test('ask vs act: vague requests with an empty cart get a clarifying question', () => {
+  const v = foodVocabulary(commerce.db);
+  for (const t of ['something nice', 'make it two', "I'm hungry", 'order food']) assert.ok(isVague(t, v, true), t);
+  for (const t of ['get me a light jain lunch', 'I want prawn curry', 'order 10 paneer biryanis for the office', 'a dessert under 150', 'chinese food, I am allergic to soy', 'egg fried rice please', 'chicken biryani for two', 'jain food, gluten free', 'surprise me'])
+    assert.ok(!isVague(t, v, true), t);
+  assert.ok(!isVague('make it two', v, false)); // with a cart, it's an edit
 });
 
 test('Genie gate: place_order only after a preview from an earlier turn and a yes; twice above ₹2000', () => {

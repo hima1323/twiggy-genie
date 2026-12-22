@@ -56,14 +56,20 @@ How to work:
 
 // ---------- LLM (OpenAI-compatible, streaming) ----------
 
-async function llm(messages, tools, onDelta) {
+async function llmOnce(messages, tools, onDelta) {
   let res;
   for (let attempt = 0; attempt < 4; attempt++) {
-    res = await fetch(`${LLM.baseUrl}/chat/completions`, {
+    try {
+      res = await fetch(`${LLM.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${LLM.key}` },
       body: JSON.stringify({ model: LLM.model, messages, tools, stream: true, stream_options: { include_usage: true }, temperature: 0.2 }),
-    });
+      });
+    } catch (e) { // connection reset, DNS, timeout: retry like a 5xx
+      if (attempt === 3) throw e;
+      await new Promise((r) => setTimeout(r, 1500 * 2 ** attempt));
+      continue;
+    }
     if (res.ok) break;
     if (![429, 500, 502, 503].includes(res.status) || attempt === 3) throw new Error(`LLM ${res.status}: ${(await res.text()).slice(0, 300)}`);
     await new Promise((r) => setTimeout(r, 1500 * 2 ** attempt));
@@ -97,6 +103,33 @@ async function llm(messages, tools, onDelta) {
   return { content, tool_calls: calls.filter(Boolean), usage };
 }
 
+/** Retry a whole call if the stream breaks before any text reached the user (nothing to take back). */
+async function llm(messages, tools, onDelta) {
+  for (let attempt = 0; ; attempt++) {
+    let emitted = false;
+    try { return await llmOnce(messages, tools, (d) => { emitted = true; onDelta(d); }); } catch (e) {
+      if (emitted || attempt === 2) throw e;
+    }
+  }
+}
+
+// ---------- ask vs act ----------
+
+/** Words that mean "the user named food": every word in the dataset's dish names and cuisines, plus course/craving words. */
+export function foodVocabulary(db) {
+  const words = new Set(['dessert', 'sweet', 'lunch', 'dinner', 'breakfast', 'snack', 'snacks', 'spicy', 'veg', 'vegetarian', 'jain', 'nonveg', 'chicken', 'mutton', 'fish', 'egg', 'usual', 'again', 'last', 'same', 'surprise', 'healthy', 'light', 'meal', 'thali', 'tiffin', 'chai', 'coffee', 'drink', 'curry', 'rice', 'bread']);
+  for (const { t } of db.prepare("SELECT name t FROM dishes UNION SELECT cuisine FROM restaurants").all())
+    for (const w of t.toLowerCase().split(/[^a-z]+/)) if (w.length > 2 && !['regular', 'large', 'special', 'combo', 'food', 'street', 'the', 'and', 'with'].includes(w)) words.add(w);
+  return words;
+}
+
+/** Deterministic part of ask-vs-act: with an empty cart, a message that names no food at all gets a clarifying question. */
+export function isVague(text, vocab, cartEmpty) {
+  if (!cartEmpty) return false; // edits like "make it two" refer to the cart
+  const ws = text.toLowerCase().split(/[^a-z]+/).flatMap((w) => [w, w.replace(/e?s$/, '')]);
+  return !ws.some((w) => vocab.has(w));
+}
+
 // ---------- agent ----------
 
 let toolCache = null;
@@ -105,6 +138,7 @@ export class Genie {
   constructor({ commerce, mcpUrl }) {
     this.commerce = commerce;
     this.mcpUrl = mcpUrl;
+    this.vocab = foodVocabulary(commerce.db);
     this.sessions = new Map(); // ponytail: in-memory chat sessions; lost on restart, move to DB if that matters
   }
 
@@ -152,13 +186,15 @@ export class Genie {
     s.avoid = [...new Set([...s.avoid, ...c.avoid_allergens])];
     if (c.diet && DIETS.includes(c.diet)) s.diet = stricterDiet(s.diet, c.diet);
     s.messages.push({ role: 'user', content: text });
+    const vague = isVague(text, this.vocab, !this.commerce.viewCart(user).items.length);
 
     const client = await this.connect(token);
     const usage = { prompt_tokens: 0, completion_tokens: 0 };
     let toolCalls = 0, reply = '';
     try {
       for (let step = 0; step < MAX_STEPS; step++) {
-        const msgs = [{ role: 'system', content: systemPrompt(user, s, this.commerce.listOrders(user, 3)) }, ...s.messages];
+        const hint = vague && step === 0 ? '\n\nTHIS TURN: the message names no food and the cart is empty. Ask ONE short clarifying question with 2-3 concrete options (you may call view_cart). Do not search or add anything yet.' : '';
+        const msgs = [{ role: 'system', content: systemPrompt(user, s, this.commerce.listOrders(user, 3)) + hint }, ...s.messages];
         const out = await llm(msgs, toolCache, (d) => { reply += d; emit({ type: 'text', delta: d }); });
         usage.prompt_tokens += out.usage.prompt_tokens || 0;
         usage.completion_tokens += out.usage.completion_tokens || 0;
@@ -175,7 +211,7 @@ export class Genie {
       await client.close().catch(() => {});
     }
     const cost = (usage.prompt_tokens * LLM.priceIn + usage.completion_tokens * LLM.priceOut) / 1e6;
-    const done = { type: 'done', reply, tool_calls: toolCalls, latency_ms: Date.now() - t0, usage: { ...usage, cost_usd: Number(cost.toFixed(6)) }, cart: this.commerce.viewCart(user), awaiting_confirmation: !!s.preview };
+    const done = { type: 'done', reply, asked_clarification: vague, tool_calls: toolCalls, latency_ms: Date.now() - t0, usage: { ...usage, cost_usd: Number(cost.toFixed(6)) }, cart: this.commerce.viewCart(user), awaiting_confirmation: !!s.preview };
     emit(done);
     return done;
   }
