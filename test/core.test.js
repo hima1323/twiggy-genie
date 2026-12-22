@@ -115,6 +115,7 @@ test('ask vs act: vague requests with an empty cart get a clarifying question', 
   for (const t of ['get me a light jain lunch', 'I want prawn curry', 'order 10 paneer biryanis for the office', 'a dessert under 150', 'chinese food, I am allergic to soy', 'egg fried rice please', 'chicken biryani for two', 'jain food, gluten free', 'surprise me'])
     assert.ok(!isVague(t, v, true), t);
   assert.ok(!isVague('make it two', v, false)); // with a cart, it's an edit
+  assert.ok(!isVague(['a dessert under 150', 'you choose the best option'], v, true)); // food named earlier in the chat
 });
 
 test('Genie gate: place_order only after a preview from an earlier turn and a yes; twice above ₹2000', () => {

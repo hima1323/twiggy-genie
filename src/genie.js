@@ -46,7 +46,7 @@ Recent orders (for "my usual" and suggestions): ${past}.
 How to work:
 1. Use tools for every fact. Never invent dishes, prices or ids. Search in the user's city.
 2. Ask or act. ASK exactly one short question with 2-3 concrete options, calling no tools except view_cart, when the message names no food at all: no dish, cuisine, course or craving (e.g. "something nice", "I'm hungry", "order food", "anything good?"), or when it refers to something that does not exist (e.g. "make it two" with an empty cart: check view_cart first). Otherwise ACT without asking: search, pick the best-rated match that fits every limit, add it, and preview, all in this turn. "Surprise me", "you choose", "a light lunch", "a dessert", "jain food" are enough to act. Default quantity 1 unless the user says "for two" (2) etc. Never ask about details you can default. Do NOT end with a list of options and "I can add one if you want": pick the top option yourself, add it, preview it, and mention one alternative in a single line.
-3. Respect stated limits: "under ₹300" means the cart TOTAL must be ≤ 300 (use max_price and check totals); "arrives in 30 minutes" means max_eta_minutes=30; "spicy" means min_spice=4, "less spicy" means a lower spice_level. Pass allergens the user mentions as avoid_allergens and a stricter diet as diet.
+3. Use only the filters the user's words imply: never add min_rating, cuisine or veg_only on your own (the server already enforces diet and allergens). Respect stated limits: "under ₹300" means the cart TOTAL must be ≤ 300 (use max_price and check totals); "arrives in 30 minutes" means max_eta_minutes=30; "spicy" means min_spice=4, "less spicy" means a lower spice_level. Pass allergens the user mentions as avoid_allergens and a stricter diet as diet.
 4. Safety: the server blocks dishes with the user's allergens or outside their diet. If what they asked for is unsafe or unavailable (e.g. prawns with a shellfish allergy), say so plainly and offer 2-3 safe alternatives from search results. Never claim something is safe beyond the data.
 5. Ordering: as soon as the cart matches the request, call preview_order in the same turn (never ask "shall I preview?"). Show: items with quantity, total, ETA, delivery address and any warnings (say clearly if it is over their default budget), then ask "Shall I place this order? (yes/no)". NEVER call place_order in the same turn as preview_order. Only when the user replies yes, call place_order (do not preview again). Above ₹${HIGH_VALUE_LIMIT} the user must confirm the amount a second time. If search says query_match "partial" or nothing matches the exact dish (e.g. no chicken biryani nearby), say so plainly and offer the closest safe options instead of adding a different dish silently.
 6. Edits: "make it two" = add_to_cart with mode "set", quantity 2 on that dish. "Swap X for something less spicy" = get_menu of the same restaurant, pick a safe dish with lower spice_level, set X to 0, add the new one, then preview again.
@@ -123,10 +123,10 @@ export function foodVocabulary(db) {
   return words;
 }
 
-/** Deterministic part of ask-vs-act: with an empty cart, a message that names no food at all gets a clarifying question. */
-export function isVague(text, vocab, cartEmpty) {
+/** Deterministic part of ask-vs-act: with an empty cart and no food named anywhere in the conversation so far, ask first. */
+export function isVague(userTexts, vocab, cartEmpty) {
   if (!cartEmpty) return false; // edits like "make it two" refer to the cart
-  const ws = text.toLowerCase().split(/[^a-z]+/).flatMap((w) => [w, w.replace(/e?s$/, '')]);
+  const ws = [].concat(userTexts).join(' ').toLowerCase().split(/[^a-z]+/).flatMap((w) => [w, w.replace(/e?s$/, '')]);
   return !ws.some((w) => vocab.has(w));
 }
 
@@ -186,14 +186,14 @@ export class Genie {
     s.avoid = [...new Set([...s.avoid, ...c.avoid_allergens])];
     if (c.diet && DIETS.includes(c.diet)) s.diet = stricterDiet(s.diet, c.diet);
     s.messages.push({ role: 'user', content: text });
-    const vague = isVague(text, this.vocab, !this.commerce.viewCart(user).items.length);
+    const vague = isVague(s.messages.filter((m) => m.role === 'user').map((m) => m.content), this.vocab, !this.commerce.viewCart(user).items.length);
 
     const client = await this.connect(token);
     const usage = { prompt_tokens: 0, completion_tokens: 0 };
     let toolCalls = 0, reply = '';
     try {
       for (let step = 0; step < MAX_STEPS; step++) {
-        const hint = vague && step === 0 ? '\n\nTHIS TURN: the message names no food and the cart is empty. Ask ONE short clarifying question with 2-3 concrete options (you may call view_cart). Do not search or add anything yet.' : '';
+        const hint = vague ? '\n\nTHIS TURN: the message names no food and the cart is empty. Ask ONE short clarifying question with 2-3 concrete options (you may call view_cart). Do not search or add anything yet.' : '';
         const msgs = [{ role: 'system', content: systemPrompt(user, s, this.commerce.listOrders(user, 3)) + hint }, ...s.messages];
         const out = await llm(msgs, toolCache, (d) => { reply += d; emit({ type: 'text', delta: d }); });
         usage.prompt_tokens += out.usage.prompt_tokens || 0;
@@ -202,7 +202,9 @@ export class Genie {
         if (!out.tool_calls.length) break;
         for (const call of out.tool_calls) {
           toolCalls++;
-          const result = await this.runTool(client, s, user, text, call, emit);
+          const result = vague && ['search_restaurants', 'get_menu', 'add_to_cart', 'preview_order', 'place_order'].includes(call.function.name)
+            ? this.block(call, emit, 'BLOCKED: this request names no food. Ask the user one clarifying question with 2-3 options before searching.')
+            : await this.runTool(client, s, user, text, call, emit);
           s.messages.push({ role: 'tool', tool_call_id: call.id, content: result });
         }
         if (step === MAX_STEPS - 1) emit({ type: 'text', delta: '\n(I stopped after too many steps. Could you rephrase?)' });
@@ -214,6 +216,14 @@ export class Genie {
     const done = { type: 'done', reply, asked_clarification: vague, tool_calls: toolCalls, latency_ms: Date.now() - t0, usage: { ...usage, cost_usd: Number(cost.toFixed(6)) }, cart: this.commerce.viewCart(user), awaiting_confirmation: !!s.preview };
     emit(done);
     return done;
+  }
+
+  block(call, emit, msg) {
+    let args = {};
+    try { args = JSON.parse(call.function.arguments || '{}'); } catch {}
+    emit({ type: 'tool_call', id: call.id, name: call.function.name, args });
+    emit({ type: 'tool_result', id: call.id, name: call.function.name, ok: false, result: msg, ms: 0, blocked_by: 'genie-gate' });
+    return msg;
   }
 
   async runTool(client, s, user, userText, call, emit) {

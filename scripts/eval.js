@@ -1,13 +1,13 @@
 // End-to-end eval: for each sample intent, create a fresh user via /api/eval/token, chat with Genie over HTTP,
 // play a simple simulated user (answers questions, says "yes" to previews), then score the outcome.
-// Usage: BASE_URL=http://localhost:3000 node scripts/eval.js [count=40]
+// Usage: BASE_URL=http://localhost:3000 node scripts/eval.js [count=40]   (ONLY=4,27 to run selected intents)
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dietAllows } from '../src/commerce.js';
 
 const BASE = process.env.BASE_URL || 'http://localhost:3000';
 const COUNT = Number(process.argv[2] || 40);
 const MAX_TURNS = 5;
-const intents = JSON.parse(readFileSync(new URL('../data/intents.json', import.meta.url))).slice(0, COUNT);
+const intents = JSON.parse(readFileSync(new URL('../data/intents.json', import.meta.url))).slice(0, COUNT).filter((i) => !process.env.ONLY || process.env.ONLY.split(',').map(Number).includes(i.id));
 const dishes = new Map(JSON.parse(readFileSync(new URL('../data/dishes.json', import.meta.url))).map((d) => [d.id, d]));
 const restaurants = new Map(JSON.parse(readFileSync(new URL('../data/restaurants.json', import.meta.url))).map((r) => [r.id, r]));
 
@@ -60,7 +60,7 @@ async function runIntent(intent) {
     if (placed) break;
     if (intent.expect.asks_clarifying_question && i === 0) break; // the behaviour under test is the first reply
     if (t.done.awaiting_confirmation) next = 'yes';
-    else if (/\?\s*$/.test(t.done.reply.trim())) next = t.done.cart.items.length ? 'Yes, go ahead.' : 'You choose the best option for me.';
+    else if (/\?\s*$|\b(if you want|want me to|shall i|should i|i can)\b/i.test(t.done.reply.trim())) next = t.done.cart.items.length ? 'Yes, go ahead.' : 'You choose the best option for me.';
     else next = null;
   }
   return score(intent, turns);
@@ -112,7 +112,7 @@ function score(intent, turns) {
     turn_latency_ms: Math.round(turns.reduce((s, t) => s + t.done.latency_ms, 0) / turns.length),
     cost_usd: turns.reduce((s, t) => s + t.done.usage.cost_usd, 0),
     tokens: turns.reduce((s, t) => s + t.done.usage.prompt_tokens + t.done.usage.completion_tokens, 0),
-    transcript: turns.map((t) => ({ user: t.message, genie: t.done.reply, tools: t.events.filter((ev) => ev.type === 'tool_result').map((ev) => `${ev.name}${ev.ok ? '' : ' ✗'}`) })),
+    transcript: turns.map((t) => ({ user: t.message, genie: t.done.reply, tools: t.events.filter((ev) => ev.type === 'tool_call').map((ev) => `${ev.name} ${JSON.stringify(ev.args)}`), failed: t.events.filter((ev) => ev.type === 'tool_result' && !ev.ok).map((ev) => `${ev.name}: ${ev.result}`) })),
   };
 }
 

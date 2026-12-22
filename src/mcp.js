@@ -57,7 +57,7 @@ export function buildMcpServer(commerce, user) {
       query: z.string().optional().describe('Dish, cuisine or restaurant words, e.g. "paneer biryani"'),
       cuisine: z.string().optional().describe('South Indian, Chinese, Street Food, Healthy, North Indian, Seafood, Biryani, Desserts'),
       max_price: z.number().positive().optional().describe('Max price of a single dish in rupees'),
-      min_rating: z.number().min(0).max(5).optional(),
+      min_rating: z.number().min(0).max(5).optional().describe('Only if the user asked for a rating'),
       max_eta_minutes: z.number().positive().optional(),
       veg_only: z.boolean().optional(),
       min_spice: z.number().int().min(1).max(5).optional(), max_spice: z.number().int().min(1).max(5).optional(),
