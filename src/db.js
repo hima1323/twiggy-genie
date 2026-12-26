@@ -52,7 +52,8 @@ export function openDb(path = process.env.DB_PATH || 'twiggy.db') {
       cart_hash TEXT NOT NULL,
       total INTEGER NOT NULL,
       expires_at INTEGER NOT NULL,
-      used_at INTEGER
+      used_at INTEGER,
+      high_value_asked_at INTEGER -- first place_order above ₹2000 is refused and stamped here; only a later call can pass
     );
     CREATE TABLE IF NOT EXISTS orders (
       id TEXT PRIMARY KEY,
@@ -70,6 +71,7 @@ export function openDb(path = process.env.DB_PATH || 'twiggy.db') {
     );
     CREATE INDEX IF NOT EXISTS orders_user ON orders(user_id, placed_at);
   `);
+  try { db.exec("ALTER TABLE previews ADD COLUMN high_value_asked_at INTEGER"); } catch {} // older DBs; fails harmlessly when present
   seed(db);
   return db;
 }

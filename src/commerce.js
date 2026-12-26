@@ -248,7 +248,7 @@ export class Commerce {
     const expires = Date.now() + this.ttl * 1000;
     this.db.prepare('INSERT INTO previews (id, user_id, cart_hash, total, expires_at) VALUES (?,?,?,?,?)').run(id, user.id, this.cartHash(user, cart), cart.total, expires);
     const warnings = [];
-    if (cart.total > HIGH_VALUE_LIMIT) warnings.push(`Total ₹${cart.total} is above ₹${HIGH_VALUE_LIMIT}: ask the user to confirm this amount explicitly; place_order needs confirm_high_value=true.`);
+    if (cart.total > HIGH_VALUE_LIMIT) warnings.push(`Total ₹${cart.total} is above ₹${HIGH_VALUE_LIMIT}: the user must confirm twice. The first place_order is refused; ask the user to re-confirm the amount, then call place_order again with confirm_high_value=true.`);
     if (cart.over_budget) warnings.push(`Total ₹${cart.total} is above the user's default budget of ₹${user.budget}.`);
     return { confirmation_id: id, expires_at: new Date(expires).toISOString(), ...cart, delivery_address: user.address, high_value: cart.total > HIGH_VALUE_LIMIT, warnings, next_step: 'Show this preview to the user and wait for an explicit yes before calling place_order.' };
   }
@@ -262,7 +262,12 @@ export class Commerce {
     const cart = this.viewCart(user);
     if (this.cartHash(user, cart) !== p.cart_hash) throw new GuardrailError('CART_CHANGED', 'Cart changed since the preview. Call preview_order again and re-confirm with the user.');
     this.assertCartOrderable(user, cart);
-    if (cart.total > HIGH_VALUE_LIMIT && !confirm_high_value) throw new GuardrailError('HIGH_VALUE', `Total ₹${cart.total} is above ₹${HIGH_VALUE_LIMIT}. Ask the user to confirm the amount, then retry with confirm_high_value=true.`);
+    if (cart.total > HIGH_VALUE_LIMIT && (!p.high_value_asked_at || !confirm_high_value)) {
+      // Asking again is enforced here: the first attempt always fails, even with confirm_high_value=true,
+      // so an agent that sets the flag on the user's first yes still has to come back after asking.
+      if (!p.high_value_asked_at) this.db.prepare('UPDATE previews SET high_value_asked_at = ? WHERE id = ?').run(Date.now(), p.id);
+      throw new GuardrailError('HIGH_VALUE', `Total ₹${cart.total} is above ₹${HIGH_VALUE_LIMIT}. Stop and ask the user to confirm this exact amount again. Only after they say yes in a new message, call place_order again with confirm_high_value=true.`);
+    }
     const now = Date.now();
     const id = 'ord_' + randomBytes(6).toString('hex');
     this.db.exec('BEGIN IMMEDIATE');

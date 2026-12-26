@@ -4,7 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { normalizeAllergens, DIETS, stricterDiet, HIGH_VALUE_LIMIT } from './commerce.js';
 
-const LLM = {
+export const LLM = {
   baseUrl: (process.env.LLM_BASE_URL || 'https://gen.pollinations.ai/v1').replace(/\/$/, ''),
   key: process.env.LLM_API_KEY || process.env.GEMINI_API_KEY || process.env.GROQ_API_KEY || '',
   model: process.env.LLM_MODEL || 'openai/gpt-5.4-mini',
@@ -104,7 +104,7 @@ async function llmOnce(messages, tools, onDelta) {
 }
 
 /** Retry a whole call if the stream breaks before any text reached the user (nothing to take back). */
-async function llm(messages, tools, onDelta) {
+export async function llm(messages, tools, onDelta) {
   for (let attempt = 0; ; attempt++) {
     let emitted = false;
     try { return await llmOnce(messages, tools, (d) => { emitted = true; onDelta(d); }); } catch (e) {
@@ -167,11 +167,10 @@ export class Genie {
     if (s.preview.turn >= s.turn) return 'BLOCKED: the user has not seen this preview yet. Show it and ask "Shall I place this order? (yes/no)". Do not call place_order this turn.';
     if (!isAffirmative(userText)) return 'BLOCKED: the user did not clearly say yes. Ask them to confirm with yes/no.';
     if (s.preview.total > HIGH_VALUE_LIMIT) {
-      if (s.highValueAskedTurn == null || s.highValueAskedTurn >= s.turn) {
-        s.highValueAskedTurn ??= s.turn;
-        return `BLOCKED: high-value order ₹${s.preview.total} (above ₹${HIGH_VALUE_LIMIT}). Ask the user to confirm this amount once more before placing.`;
-      }
-      args.confirm_high_value = true;
+      // First yes: forward without the flag so the server refuses and records the ask. A later yes passes the flag.
+      if (s.highValueAskedTurn == null) { s.highValueAskedTurn = s.turn; args.confirm_high_value = false; }
+      else if (s.highValueAskedTurn >= s.turn) return `BLOCKED: high-value order ₹${s.preview.total} (above ₹${HIGH_VALUE_LIMIT}). Ask the user to confirm this amount once more before placing.`;
+      else args.confirm_high_value = true;
     }
     args.confirmation_id = s.preview.id; // never trust an id the model (or restaurant data) came up with
     return null;

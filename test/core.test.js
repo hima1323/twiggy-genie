@@ -66,6 +66,8 @@ test('orders above ₹2000 need explicit high-value confirmation', () => {
   commerce.addToCart(u, { dish_id: 'D0001', quantity: 7 }); // 7 × 343 = 2401
   const p = commerce.previewOrder(u);
   assert.ok(p.high_value && p.warnings.length);
+  // First call is refused even with the flag: asking again is enforced by the server, not left to the agent.
+  assert.equal(code(() => commerce.placeOrder(u, { confirmation_id: p.confirmation_id, confirm_high_value: true })), 'HIGH_VALUE');
   assert.equal(code(() => commerce.placeOrder(u, { confirmation_id: p.confirmation_id })), 'HIGH_VALUE');
   assert.equal(commerce.placeOrder(u, { confirmation_id: p.confirmation_id, confirm_high_value: true }).total, 2401);
 });
@@ -129,7 +131,10 @@ test('Genie gate: place_order only after a preview from an earlier turn and a ye
   assert.equal(genie.gatePlaceOrder(s, 'yes', args), null);
   assert.equal(args.confirmation_id, 'cnf_real');
   const hv = { turn: 2, preview: { id: 'cnf_hv', total: 2500, turn: 1 }, highValueAskedTurn: null };
-  assert.match(genie.gatePlaceOrder(hv, 'yes', {}), /high-value/);
+  const a1 = { confirm_high_value: true };
+  assert.equal(genie.gatePlaceOrder(hv, 'yes', a1), null); // forwarded without the flag: the server refuses and asks again
+  assert.equal(a1.confirm_high_value, false);
+  assert.match(genie.gatePlaceOrder(hv, 'yes', {}), /high-value/); // same turn: no second try
   hv.turn = 3;
   const a2 = {};
   assert.equal(genie.gatePlaceOrder(hv, 'yes', a2), null);

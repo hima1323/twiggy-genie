@@ -7,7 +7,8 @@
     "start": "node --env-file-if-exists=.env src/server.js",
     "dev": "node --env-file-if-exists=.env --watch src/server.js",
     "test": "node --test",
-    "eval": "node scripts/eval.js"
+    "eval": "node scripts/eval.js",
+    "eval:mcp": "node --env-file-if-exists=.env scripts/mcp-eval.js"
   },
   "license": "MIT",
   "type": "module",

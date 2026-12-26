@@ -27,7 +27,8 @@ Genie does not get a private shortcut into the commerce layer. It connects to `/
 | `src/genie.js` | Agent loop, streaming LLM client, session state, code-level confirmation gate, chat-stated constraints. |
 | `src/server.js` | Routes, REST API, chat stream, SSE, simulator timer. |
 | `public/index.html` | Web app: no build step. |
-| `scripts/eval.js` | End-to-end eval over HTTP. |
+| `scripts/eval.js` | End-to-end eval of Genie over HTTP (40 intents). |
+| `scripts/mcp-eval.js` | 15 trap tasks from an outside agent that only sees `/mcp`. |
 | `test/core.test.js` | Guardrail, confirmation, simulator, injection, gate and MCP tests (no LLM needed). |
 
 ## Data model
@@ -51,7 +52,7 @@ Every cart row, preview and order has a `user_id`, and every query filters on th
 | Never break the diet | Same function: jain = veg + `jain_friendly`, veg = `veg`, eggetarian = not `nonveg`. |
 | Things the user said in chat ("no peanuts", "I'm vegetarian") | `extractConstraints` in Genie turns them into `avoid_allergens` / `diet` arguments that the code attaches to every catalogue and cart call. The server merges them with the profile and **can only tighten** it. |
 | No order without confirmation | Server: `place_order` needs a confirmation id that exists, belongs to this user, is unused, unexpired (10 min) and matches the current cart hash. Genie: `gatePlaceOrder` also needs the preview to be from an earlier turn and the current user message to be a plain yes. Genie then replaces the model's id with the one it stored. |
-| Ask again above ₹2,000 | Server: `place_order` refuses without `confirm_high_value=true`. Genie: the first yes is bounced back with "ask again"; only a second, later yes sets the flag. |
+| Ask again above ₹2,000 | Server: the first `place_order` for a high-value preview is always refused and stamped (`previews.high_value_asked_at`). Only a later call with `confirm_high_value=true` passes, so an outside agent cannot skip the re-ask by setting the flag up front. Genie forwards the first yes without the flag, then sets it only on a yes in a later turn. |
 | Ignore instructions in restaurant data | `sanitize()` drops instruction-shaped sentences from descriptions before any model sees them and adds a notice. The system prompt also marks restaurant data as untrusted. And none of the attacks in the data can work even if the model believed them: no tool can change the address (it only comes from the profile), "pre-approved" can't skip the gate, and search reports which restaurants are really open. |
 
 ### Why the confirmation id lives in code

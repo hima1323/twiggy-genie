@@ -103,7 +103,7 @@ export function buildMcpServer(commerce, user) {
 
   tool('place_order', {
     title: 'Place order',
-    description: 'Place the order. Requires a valid, unexpired, unused confirmation_id from preview_order for the unchanged cart. Only call after the user said yes to the preview. Above ₹2000 also needs confirm_high_value=true after the user re-confirmed the amount.',
+    description: 'Place the order. Requires a valid, unexpired, unused confirmation_id from preview_order for the unchanged cart. Only call after the user said yes to the preview. Above ₹2000 the first call is always refused with HIGH_VALUE: ask the user to re-confirm the amount, then call again with confirm_high_value=true.',
     inputSchema: { confirmation_id: z.string(), confirm_high_value: z.boolean().optional() },
     outputSchema: Order,
     annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: false },
